@@ -31,21 +31,33 @@ A school management app with JWT sign-in, role checks, REST APIs and a responsiv
 
 3. Open `http://localhost:5173` and sign in with the seeded administrator account.
 
-## Switch to MongoDB for deployment
+## Deploy with Vercel and MongoDB Atlas
 
-Set these environment variables in the deployment platform (for example, Vercel) and redeploy:
+Deploy the frontend and backend as **two Vercel projects** from this repository:
+
+1. Create a Vercel project with the repository root directory set to `backend`. Set these backend environment variables:
 
 ```text
 DB_DRIVER=mongo
 MONGODB_URI=<your MongoDB Atlas connection string>
 JWT_SECRET=<a unique random secret of at least 32 characters>
-CLIENT_URL=<your deployed frontend URL>
+CLIENT_URL=https://<your-frontend-project>.vercel.app
 ADMIN_NAME=School Administrator
 ADMIN_EMAIL=<your administrator email>
 ADMIN_PASSWORD=<a strong administrator password>
 ```
 
-`DB_DRIVER=mongo` selects the existing Mongoose models and MongoDB API. JSON storage is deliberately restricted to local development: it is a single-process file store, and serverless platforms do not provide durable writable local files.
+2. Create another Vercel project from the same repository with the root directory set to `frontend`. Set this **frontend** environment variable:
+
+```text
+VITE_API_URL=https://<your-backend-project>.vercel.app/api
+```
+
+The value must be the deployed backend's origin followed by `/api`—not `localhost`, and not the full `/api/auth/login` path. The app adds endpoint paths such as `/auth/login` itself. Redeploy the frontend after setting or changing `VITE_API_URL`, because Vite embeds it at build time. Set `CLIENT_URL` to the exact deployed frontend origin, then redeploy the backend if you change it.
+
+In MongoDB Atlas, create a database user and allow network access for the backend deployment. Keep the Atlas connection string and backend secrets in Vercel environment settings; do not put them in frontend variables or commit them.
+
+`DB_DRIVER=mongo` selects the existing Mongoose models and MongoDB API. JSON storage is deliberately restricted to local development: it is a single-process file store, and serverless platforms do not provide durable writable local files. If the browser still reports “Failed to fetch,” verify the backend's `https://<your-backend-project>.vercel.app/api/health` endpoint first, then check the backend deployment logs and that `CLIENT_URL` exactly matches the frontend domain.
 
 ## Project layout
 
