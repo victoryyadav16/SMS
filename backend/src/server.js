@@ -35,7 +35,7 @@ app.use("/api/auth/login", rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, stan
 app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 app.use("/api/auth", authRoutes);
 
-async function start() {
+async function initializeApp() {
   if (dbDriver === "json") {
     await initializeJsonDatabase();
   } else {
@@ -83,12 +83,39 @@ async function start() {
   app.use("/api", authenticate, resourceRoutes);
   app.use(notFound);
   app.use(errorHandler);
+}
+
+let initialization;
+function initialize() {
+  if (!initialization) {
+    initialization = initializeApp().catch((error) => {
+      initialization = undefined;
+      throw error;
+    });
+  }
+  return initialization;
+}
+
+async function start() {
+  await initialize();
   const port = Number(process.env.PORT) || 5000;
   const host = dbDriver === "json" && process.env.NODE_ENV !== "production" ? "127.0.0.1" : undefined;
   app.listen(port, host, () => console.log(`School Management API listening on ${host || "0.0.0.0"}:${port} (${dbDriver})`));
 }
 
-start().catch((error) => {
-  console.error("Server startup failed:", error);
-  process.exitCode = 1;
-});
+export default async function handler(req, res) {
+  try {
+    await initialize();
+  } catch (error) {
+    console.error("Server initialization failed:", error);
+    return res.status(500).json({ message: "Server initialization failed." });
+  }
+  return app(req, res);
+}
+
+if (!process.env.VERCEL) {
+  start().catch((error) => {
+    console.error("Server startup failed:", error);
+    process.exitCode = 1;
+  });
+}
