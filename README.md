@@ -29,6 +29,8 @@ A school management app with JWT sign-in, role checks, REST APIs and a responsiv
    npm run dev
    ```
 
+   The frontend sends API requests through Vite's `/api` proxy to `http://localhost:5000`, so keep the backend running in the first terminal.
+
 3. Open `http://localhost:5173` and sign in with the seeded administrator account.
 
 ## Deploy with Vercel and MongoDB Atlas
