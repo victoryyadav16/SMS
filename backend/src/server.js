@@ -13,18 +13,7 @@ import { authenticate } from "./middleware/auth.js";
 import { errorHandler, notFound } from "./middleware/errors.js";
 
 const dbDriver = process.env.DB_DRIVER || (process.env.NODE_ENV === "production" ? "mongo" : "json");
-if (!["json", "mongo"].includes(dbDriver)) throw new Error("DB_DRIVER must be either 'json' or 'mongo'.");
-if (dbDriver === "json" && process.env.NODE_ENV === "production") {
-  throw new Error("JSON file storage is for local development only. Set DB_DRIVER=mongo for deployment.");
-}
 process.env.DB_DRIVER = dbDriver;
-if (dbDriver === "mongo" && !process.env.MONGODB_URI) throw new Error("MONGODB_URI must be configured when DB_DRIVER=mongo.");
-if (!process.env.JWT_SECRET && dbDriver === "json" && process.env.NODE_ENV !== "production") {
-  process.env.JWT_SECRET = "local-development-only-school-app-secret";
-  console.warn("Using a local-only JWT secret. Configure JWT_SECRET before deployment.");
-}
-if (!process.env.JWT_SECRET) throw new Error("JWT_SECRET must be configured.");
-if (process.env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters.");
 
 const app = express();
 app.use(helmet());
@@ -36,6 +25,26 @@ app.get("/api/health", (req, res) => res.json({ status: "ok" }));
 app.use("/api/auth", authRoutes);
 
 async function initializeApp() {
+  if (!["json", "mongo"].includes(dbDriver)) {
+    throw new Error("DB_DRIVER must be either 'json' or 'mongo'.");
+  }
+  if (dbDriver === "json" && process.env.NODE_ENV === "production") {
+    throw new Error("JSON file storage is for local development only. Set DB_DRIVER=mongo for deployment.");
+  }
+  if (dbDriver === "mongo" && !process.env.MONGODB_URI) {
+    throw new Error("MONGODB_URI must be configured when DB_DRIVER=mongo.");
+  }
+  if (!process.env.JWT_SECRET && dbDriver === "json" && process.env.NODE_ENV !== "production") {
+    process.env.JWT_SECRET = "local-development-only-school-app-secret";
+    console.warn("Using a local-only JWT secret. Configure JWT_SECRET before deployment.");
+  }
+  if (!process.env.JWT_SECRET) {
+    throw new Error("JWT_SECRET must be configured.");
+  }
+  if (process.env.JWT_SECRET.length < 32) {
+    throw new Error("JWT_SECRET must be at least 32 characters.");
+  }
+
   if (dbDriver === "json") {
     await initializeJsonDatabase();
   } else {
@@ -104,6 +113,16 @@ async function start() {
 }
 
 export default async function handler(req, res) {
+  if (req.url === "/api/health" || req.url?.startsWith("/api/health?")) {
+    try {
+      await initialize();
+      return res.status(200).json({ status: "ok", dbDriver, database: "ready" });
+    } catch (error) {
+      console.error("Health check initialization failed:", error);
+      return res.status(503).json({ status: "unavailable", dbDriver, database: "unavailable" });
+    }
+  }
+
   try {
     await initialize();
   } catch (error) {

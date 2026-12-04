@@ -61,10 +61,30 @@ In MongoDB Atlas, create a database user and allow network access for the backen
 
 `DB_DRIVER=mongo` selects the existing Mongoose models and MongoDB API. JSON storage is deliberately restricted to local development: it is a single-process file store, and serverless platforms do not provide durable writable local files. If the browser still reports “Failed to fetch,” verify the backend's `https://<your-backend-project>.vercel.app/api/health` endpoint first, then check the backend deployment logs and that `CLIENT_URL` exactly matches the frontend domain.
 
+## Load sample MongoDB data
+
+For a development or test database, set `DB_DRIVER=mongo` and `MONGODB_URI` in `backend/.env`, then run:
+
+```powershell
+cd backend
+npm run seed:sample
+```
+
+The script adds linked example users, classes, subjects, timetable entries, attendance, exams, fees and notices. It refuses to run in production or if sample users/classes/subjects already exist; use an empty test database. All demo accounts use `DemoPass123!`:
+
+- Admin: `admin@northstar.demo`
+- Teachers: `maya.chen@northstar.demo`, `noah.patel@northstar.demo`
+- Parent: `olivia.brooks@northstar.demo`
+- Students: `ava.brooks@northstar.demo`, `liam.brooks@northstar.demo`, `ella.ross@northstar.demo`, `ethan.ross@northstar.demo`
+
+Change or remove these demo accounts before using the database for real school data. This sample seeder runs directly against MongoDB and is not part of the Vercel deployment.
+
 ## Project layout
 
 ```text
 backend/
+  data/         Local JSON development database
+  scripts/      MongoDB sample data seeder
   src/
     config/       MongoDB connection and local JSON file store
     controllers/  Authentication, MongoDB and JSON resource handlers
@@ -79,6 +99,8 @@ frontend/
     api.js        Authenticated API client
     styles.css
 ```
+
+See [docs/project-structure.md](docs/project-structure.md) for the complete folder ownership guide and [.github/skills/msms-project/SKILL.md](.github/skills/msms-project/SKILL.md) for repository-specific development guidance.
 
 ## API overview
 
