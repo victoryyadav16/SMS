@@ -109,6 +109,7 @@ All API responses are JSON. Protected endpoints require `Authorization: Bearer <
 | Method | Path | Access |
 |---|---|---|
 | POST | `/api/auth/login` | Public, rate-limited |
+| POST | `/api/auth/register` | Public, rate-limited; creates Student or Parent account |
 | GET | `/api/auth/me` | Signed-in user |
 | GET | `/api/dashboard` | Signed-in user |
 | GET | `/api/:resource?page=1&limit=20&search=...` | Role-scoped read |
@@ -118,6 +119,8 @@ All API responses are JSON. Protected endpoints require `Authorization: Bearer <
 | GET | `/api/health` | Public health check |
 
 Supported `:resource` names: `students`, `teachers`, `parents`, `classes`, `subjects`, `timetable`, `attendance`, `exams`, `fees`, and `notices`. Admins manage school records. Teachers can read their assigned-class timetable, attendance and exam data and create/update those records. Students and parents have read-only, scoped views; parents see only their linked children. Admins must add users, assign class/subject links and establish the relationships before role-scoped dashboards contain data. The resource pages support creating, editing and deleting permitted records; relationship fields accept record IDs, which can be copied from each record row.
+
+The sign-in screen also lets new users register as a Student or Parent. Registration creates an active account and signs the user in immediately. Admin and Teacher accounts must be created by an administrator. Student and Parent accounts need to be linked to school records by an administrator before their dashboards show school data.
 
 ## Notes
 

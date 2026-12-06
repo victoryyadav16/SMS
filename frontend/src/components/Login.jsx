@@ -3,17 +3,28 @@ import { ArrowRight, BookOpenCheck, GraduationCap } from "lucide-react";
 import { api } from "../api.js";
 
 export default function Login({ onLogin }) {
+  const [isRegistering, setIsRegistering] = useState(false);
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [role, setRole] = useState("Student");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
   async function submit(event) {
     event.preventDefault();
+    if (isRegistering && password !== confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      const result = await api("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+      const result = await api(isRegistering ? "/auth/register" : "/auth/login", {
+        method: "POST",
+        body: JSON.stringify(isRegistering ? { name, email, password, role } : { email, password })
+      });
       localStorage.setItem("school-token", result.token);
       onLogin(result.user);
     } catch (err) {
@@ -40,16 +51,22 @@ export default function Login({ onLogin }) {
       <section className="flex flex-1 items-center justify-center px-6 py-12">
         <div className="w-full max-w-[390px]">
           <a className="mb-14 flex items-center gap-2 font-semibold text-slate-800 lg:hidden" href="#"><span className="grid h-9 w-9 place-items-center rounded-xl bg-[#e6f4ce]"><BookOpenCheck size={19} /></span> Northstar Academy</a>
-          <p className="mb-2 text-sm font-medium text-[#47785d]">WELCOME BACK</p>
-          <h2 className="text-3xl font-semibold tracking-tight text-slate-900">Sign in to your campus</h2>
-          <p className="mt-2 text-sm text-slate-500">Enter your school account details to continue.</p>
+          <p className="mb-2 text-sm font-medium text-[#47785d]">{isRegistering ? "JOIN YOUR CAMPUS" : "WELCOME BACK"}</p>
+          <h2 className="text-3xl font-semibold tracking-tight text-slate-900">{isRegistering ? "Create your account" : "Sign in to your campus"}</h2>
+          <p className="mt-2 text-sm text-slate-500">{isRegistering ? "Register as a student or parent to get started." : "Enter your school account details to continue."}</p>
           <form onSubmit={submit} className="mt-9 space-y-5">
+            {isRegistering && <>
+              <label className="block text-sm font-medium text-slate-700">Full name<input required maxLength={100} autoComplete="name" value={name} onChange={(event) => setName(event.target.value)} placeholder="Your full name" className="field mt-2" /></label>
+              <label className="block text-sm font-medium text-slate-700">Account type<select value={role} onChange={(event) => setRole(event.target.value)} className="field mt-2"><option value="Student">Student</option><option value="Parent">Parent</option></select></label>
+            </>}
             <label className="block text-sm font-medium text-slate-700">Email address<input required type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@northstar.edu" className="field mt-2" /></label>
-            <label className="block text-sm font-medium text-slate-700">Password<input required type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" className="field mt-2" /></label>
+            <label className="block text-sm font-medium text-slate-700">Password<input required minLength={8} type="password" autoComplete={isRegistering ? "new-password" : "current-password"} value={password} onChange={(event) => setPassword(event.target.value)} placeholder={isRegistering ? "At least 8 characters" : "Enter your password"} className="field mt-2" /></label>
+            {isRegistering && <label className="block text-sm font-medium text-slate-700">Confirm password<input required minLength={8} type="password" autoComplete="new-password" value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} placeholder="Enter your password again" className="field mt-2" /></label>}
             {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-sm text-rose-700">{error}</p>}
-            <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#183a43] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#244e56] disabled:opacity-60">{busy ? "Signing in…" : "Sign in"} {!busy && <ArrowRight size={16} />}</button>
+            <button disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#183a43] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#244e56] disabled:opacity-60">{busy ? (isRegistering ? "Creating account…" : "Signing in…") : (isRegistering ? "Create account" : "Sign in")} {!busy && <ArrowRight size={16} />}</button>
           </form>
-          <p className="mt-7 text-center text-xs text-slate-400">Need help signing in? Contact your school administrator.</p>
+          <p className="mt-6 text-center text-sm text-slate-500">{isRegistering ? "Already have an account?" : "New to Northstar Academy?"} <button type="button" onClick={() => { setIsRegistering(!isRegistering); setError(""); }} className="font-semibold text-[#47785d] hover:underline">{isRegistering ? "Sign in" : "Create an account"}</button></p>
+          <p className="mt-3 text-center text-xs text-slate-400">{isRegistering ? "Student and parent accounts are available for self-registration. Contact your school administrator to link your school records." : "Need help signing in? Contact your school administrator."}</p>
         </div>
       </section>
     </main>
