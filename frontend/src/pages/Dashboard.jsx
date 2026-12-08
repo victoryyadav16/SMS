@@ -26,6 +26,17 @@ function Metric({ label, value, change, icon: Icon, tone }) {
 
 function initials(name = "") { return name.split(/\s+/).slice(0, 2).map((word) => word[0]).join("").toUpperCase(); }
 
+function DebouncedSearchInput({ onSearch }) {
+  const [value, setValue] = useState("");
+
+  useEffect(() => {
+    const timeout = window.setTimeout(() => onSearch(value), 250);
+    return () => window.clearTimeout(timeout);
+  }, [value, onSearch]);
+
+  return <input value={value} onChange={(event) => setValue(event.target.value)} placeholder="Search anything..." className="w-32 border-0 bg-transparent text-xs outline-none placeholder:text-slate-400" />;
+}
+
 export default function Dashboard({ user, onLogout }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -34,7 +45,11 @@ export default function Dashboard({ user, onLogout }) {
   const [search, setSearch] = useState("");
 
   useEffect(() => {
-    api("/dashboard").then(setData).catch((err) => setError(err.message));
+    const controller = new AbortController();
+    api("/dashboard", { signal: controller.signal }).then(setData).catch((err) => {
+      if (err.name !== "AbortError") setError(err.message);
+    });
+    return () => controller.abort();
   }, []);
 
   const menu = navItems.filter((item) => !item.roles || item.roles.includes(user.role));
@@ -57,7 +72,7 @@ export default function Dashboard({ user, onLogout }) {
       <main className="min-h-screen lg:pl-[248px]">
         <header className="sticky top-0 z-20 flex h-[68px] items-center justify-between border-b border-slate-100 bg-white/95 px-5 backdrop-blur md:px-8">
           <div className="flex items-center gap-3"><button aria-label="Open menu" onClick={() => setMobileNav(true)} className="rounded-lg p-2 hover:bg-slate-50 lg:hidden"><Menu size={19} /></button><div className="text-xs text-slate-400">Workspace <span className="mx-1.5">/</span><span className="font-medium text-slate-700">{viewTitle}</span></div></div>
-          <div className="flex items-center gap-3"><label className="hidden items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 md:flex"><Search size={15} className="text-slate-400" /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search anything..." className="w-32 border-0 bg-transparent text-xs outline-none placeholder:text-slate-400" /><kbd className="rounded border border-slate-200 px-1 text-[9px] text-slate-400">⌘ K</kbd></label><button aria-label="Notifications" className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-50"><Bell size={18} /><span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#8eaa57]" /></button><span className="h-6 border-l border-slate-200" /><div className="grid h-8 w-8 place-items-center rounded-full bg-[#f0e8dc] text-[10px] font-semibold text-[#805f3d]">{initials(user.name)}</div><span className="hidden text-xs font-medium sm:block">{user.name}</span></div>
+          <div className="flex items-center gap-3"><label className="hidden items-center gap-2 rounded-lg border border-slate-200 px-2.5 py-2 md:flex"><Search size={15} className="text-slate-400" /><DebouncedSearchInput onSearch={setSearch} /><kbd className="rounded border border-slate-200 px-1 text-[9px] text-slate-400">⌘ K</kbd></label><button aria-label="Notifications" className="relative rounded-lg p-2 text-slate-500 hover:bg-slate-50"><Bell size={18} /><span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-[#8eaa57]" /></button><span className="h-6 border-l border-slate-200" /><div className="grid h-8 w-8 place-items-center rounded-full bg-[#f0e8dc] text-[10px] font-semibold text-[#805f3d]">{initials(user.name)}</div><span className="hidden text-xs font-medium sm:block">{user.name}</span></div>
         </header>
         <div className="mx-auto max-w-[1440px] px-5 py-7 md:px-8 md:py-9">
           {error && <div role="alert" className="mb-5 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-700">{error}</div>}
@@ -128,6 +143,8 @@ function ResourceView({ title, role, search }) {
   const [loading, setLoading] = useState(true);
   const [dialog, setDialog] = useState(null);
   const [relationOptions, setRelationOptions] = useState({});
+  const [selectedClassId, setSelectedClassId] = useState("");
+  const [examResults, setExamResults] = useState([]);
   const [relationsLoading, setRelationsLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
@@ -146,39 +163,58 @@ function ResourceView({ title, role, search }) {
     subjects: [["name", "Subject name"], ["code", "Subject code"], ["teacher", "Teacher ID"], ["classes", "Class IDs (comma-separated)", "array"]],
     timetable: [["class", "Class ID"], ["subject", "Subject ID"], ["teacher", "Teacher ID"], ["day", "Day"], ["startTime", "Start time (HH:MM)"], ["endTime", "End time (HH:MM)"], ["room", "Room"]],
     attendance: [["student", "Student ID"], ["class", "Class ID"], ["date", "Date", "date"], ["status", "Status"], ["note", "Note"]],
-    exams: [["title", "Exam title"], ["class", "Class ID"], ["subject", "Subject ID"], ["examDate", "Exam date", "date"], ["maxMarks", "Maximum marks", "number"], ["results", "Results (JSON array)", "json"]],
-    fees: [["student", "Student ID"], ["title", "Fee title"], ["amountDue", "Amount due", "number"], ["amountPaid", "Amount paid", "number"], ["dueDate", "Due date", "date"]],
+    exams: [["title", "Exam title"], ["class", "Class"], ["subject", "Subject"], ["examDate", "Exam date", "date"], ["maxMarks", "Maximum marks", "number"]],
+    fees: [["student", "Student"], ["title", "Fee title"], ["amountDue", "Amount due", "number"], ["amountPaid", "Amount paid", "number"], ["dueDate", "Due date", "date"]],
     notices: [["title", "Notice title"], ["message", "Message", "textarea"], ["targetRole", "Audience"]]
   };
   const editable = role === "Admin" || (role === "Teacher" && ["timetable", "attendance", "exams", "notices"].includes(resource));
   const fields = (createFields[resource] || []).filter(([name]) => !(role === "Teacher" && resource === "timetable" && name === "teacher"));
   const requiredRelationOptions = resource === "timetable"
     ? ["class", "subject", ...(role === "Admin" ? ["teacher"] : [])]
+    : resource === "attendance" ? ["student", "class"]
+    : resource === "exams" ? ["class", "subject"]
+    : resource === "fees" ? ["student"]
     : resource === "students" ? ["class", "parent"] : [];
-  const timetableOptionsReady = resource !== "timetable" || requiredRelationOptions.every((field) => relationOptions[field]?.length > 0);
+  const relationOptionsReady = !["timetable", "attendance", "exams", "fees"].includes(resource) ||
+    requiredRelationOptions.every((field) => relationOptions[field]?.length > 0);
 
   useEffect(() => {
     if (!resource) return;
     let active = true;
+    const controller = new AbortController();
     setLoading(true);
     setError("");
-    setItems([]);
-    api(`/${resource}?search=${encodeURIComponent(search)}`).then((result) => {
+    api(`/${resource}?search=${encodeURIComponent(search)}`, { signal: controller.signal }).then((result) => {
       if (active) setItems(result.items);
     }).catch((err) => {
-      if (active) setError(err.message);
+      if (active && err.name !== "AbortError") setError(err.message);
     }).finally(() => {
       if (active) setLoading(false);
     });
-    return () => { active = false; };
+    return () => { active = false; controller.abort(); };
   }, [resource, search, refresh]);
 
   useEffect(() => {
-    if (!dialog || !["timetable", "students"].includes(resource)) {
+    if (!dialog || !["timetable", "students", "attendance", "exams", "fees"].includes(resource)) {
       setRelationOptions({});
+      setSelectedClassId("");
+      setExamResults([]);
+      setRelationsLoading(false);
       return;
     }
+    if (resource === "attendance" || resource === "exams") {
+      const selectedClass = dialog.item?.class;
+      setSelectedClassId(typeof selectedClass === "object" ? selectedClass?._id || "" : selectedClass || "");
+    }
+    if (resource === "exams") {
+      setExamResults((dialog.item?.results || []).map((result) => ({
+        student: typeof result.student === "object" ? result.student?._id || "" : result.student || "",
+        obtainedMarks: String(result.obtainedMarks ?? ""),
+        remarks: result.remarks || ""
+      })));
+    }
     let active = true;
+    setRelationOptions({});
     setRelationsLoading(true);
     const requestMap = resource === "timetable"
       ? {
@@ -186,6 +222,19 @@ function ResourceView({ title, role, search }) {
         subject: api("/subjects?limit=50"),
         ...(role === "Admin" ? { teacher: api("/teachers?limit=50") } : {})
       }
+      : resource === "attendance"
+        ? {
+          class: api("/classes?limit=50"),
+          student: api("/students?limit=50")
+        }
+      : resource === "exams"
+        ? {
+          class: api("/classes?limit=50"),
+          subject: api("/subjects?limit=50"),
+          student: api("/students?limit=50")
+        }
+      : resource === "fees"
+        ? { student: api("/students?limit=50") }
       : {
         class: api("/classes?limit=50"),
         parent: api("/parents?limit=50")
@@ -193,7 +242,10 @@ function ResourceView({ title, role, search }) {
     Promise.all(Object.entries(requestMap).map(async ([key, request]) => [key, (await request).items])).then((entries) => {
       if (active) setRelationOptions(Object.fromEntries(entries));
     }).catch((err) => {
-      if (active) setError(`Could not load related records: ${err.message}`);
+      if (active) {
+        setRelationOptions({});
+        setError(`Could not load related records: ${err.message}`);
+      }
     }).finally(() => {
       if (active) setRelationsLoading(false);
     });
@@ -205,9 +257,13 @@ function ResourceView({ title, role, search }) {
     return Object.fromEntries(fields.map(([name]) => {
       let value = item?.[name];
       if (value && typeof value === "object" && !Array.isArray(value)) value = value._id || value;
-      if (Array.isArray(value)) value = value.map((entry) => typeof entry === "object" ? entry._id : entry).join(", ");
+      if (name === "results" && Array.isArray(value)) {
+        value = JSON.stringify(value.map((result) => ({
+          ...result,
+          student: typeof result.student === "object" ? result.student?._id : result.student
+        })), null, 2);
+      } else if (Array.isArray(value)) value = value.map((entry) => typeof entry === "object" ? entry._id : entry).join(", ");
       if (["date", "examDate", "dueDate"].includes(name) && value) value = new Date(value).toISOString().slice(0, 10);
-      if (name === "results" && value) value = JSON.stringify(value, null, 2);
       return [name, value ?? ""];
     }));
   }
@@ -224,10 +280,45 @@ function ResourceView({ title, role, search }) {
       try {
         payload[name] = field?.[2] === "array" ? value.split(",").map((id) => id.trim()).filter(Boolean)
           : field?.[2] === "number" ? Number(value)
-          : field?.[2] === "json" ? JSON.parse(value || "[]")
+          : (field?.[2] === "json" || name === "results") ? JSON.parse(value || "[]")
           : value;
       } catch {
         setError(`${name} must contain valid JSON.`);
+        setBusy(false);
+        return;
+      }
+    }
+    if (resource === "fees" && Number(payload.amountPaid ?? 0) > Number(payload.amountDue)) {
+      setError("Amount paid cannot exceed amount due.");
+      setBusy(false);
+      return;
+    }
+    if (resource === "exams") {
+      const maxMarks = Number(payload.maxMarks);
+      const results = payload.results || [];
+      if (!Number.isFinite(maxMarks) || maxMarks < 1) {
+        setError("Maximum marks must be at least 1.");
+        setBusy(false);
+        return;
+      }
+      const studentIds = results.map((result) => result.student);
+      if (studentIds.length !== new Set(studentIds).size) {
+        setError("A student can only have one result per exam.");
+        setBusy(false);
+        return;
+      }
+      if (results.some((result) => !result.student || !Number.isFinite(Number(result.obtainedMarks)) || Number(result.obtainedMarks) < 0 || Number(result.obtainedMarks) > maxMarks)) {
+        setError("Each result needs a student and marks between 0 and the maximum marks.");
+        setBusy(false);
+        return;
+      }
+      payload.results = results.map((result) => ({ ...result, obtainedMarks: Number(result.obtainedMarks) }));
+    }
+    if (resource === "notices") {
+      payload.title = String(payload.title || "").trim();
+      payload.message = String(payload.message || "").trim();
+      if (!payload.title || !payload.message) {
+        setError("Notice title and message are required.");
         setBusy(false);
         return;
       }
@@ -256,6 +347,20 @@ function ResourceView({ title, role, search }) {
       setError(err.message);
     }
   }
+  const examStudents = (relationOptions.student || []).filter((student) =>
+    String(student.class?._id || student.class || "") === String(selectedClassId)
+  );
+  const modalLabel = resource === "timetable" ? "timetable period"
+    : resource === "attendance" ? "attendance record"
+    : resource === "exams" ? "exam"
+    : resource === "fees" ? "fee record"
+    : resource === "notices" ? "notice" : "record";
+  const modalDescription = resource === "timetable" ? "Select existing classes and subjects for this period."
+    : resource === "attendance" ? "Select a student, class, date, and attendance status."
+    : resource === "exams" ? "Select a class and subject, then optionally add student results."
+    : resource === "fees" ? "Select a student and enter the fee amount and due date."
+    : resource === "notices" ? "Choose an audience and enter a title and message."
+    : "Enter the record details.";
   return <>
     <section className="panel overflow-hidden">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
@@ -274,20 +379,45 @@ function ResourceView({ title, role, search }) {
             )}
           </div>}
           {title === "Classes & subjects" && <select value={academicType} onChange={(event) => setAcademicType(event.target.value)} className="rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs"><option value="classes">Classes</option><option value="subjects">Subjects</option></select>}
-          {editable && <button onClick={() => { setError(""); setDialog({ item: null }); }} className="rounded-lg bg-[#183a43] px-3 py-2 text-xs font-semibold text-white">+ Add {resource === "timetable" ? "period" : resource === "notices" ? "notice" : resource === "students" || resource === "teachers" || resource === "parents" ? resource.slice(0, -1) : "record"}</button>}
+          {editable && <button onClick={() => { setError(""); setDialog({ item: null }); }} className="rounded-lg bg-[#183a43] px-3 py-2 text-xs font-semibold text-white">+ Add {resource === "timetable" ? "period" : resource === "notices" ? "notice" : resource === "exams" ? "exam" : resource === "fees" ? "fee record" : resource === "attendance" ? "attendance record" : resource === "students" || resource === "teachers" || resource === "parents" ? resource.slice(0, -1) : "record"}</button>}
         </div>
       </div>
       {error && !dialog && <p role="alert" className="border-b border-rose-100 bg-rose-50 px-5 py-3 text-xs text-rose-700">{error}</p>}
       {error && dialog && <p role="alert" className="border-b border-rose-100 bg-rose-50 px-5 py-3 text-xs text-rose-700">{error}</p>}
       {loading ? <p className="p-5 text-sm text-slate-400">Loading records…</p> : items.length ? <div className="divide-y divide-slate-100">{items.map((item) => <article key={item._id} className="flex flex-wrap items-center gap-3 px-5 py-4"><div className="grid h-9 w-9 place-items-center rounded-lg bg-[#eef4e4] text-xs font-semibold text-[#668546]">{initials(item.name || item.title || item.subject?.name || item.student?.name || "SC")}</div><div className="min-w-0 flex-1"><h3 className="truncate text-xs font-semibold">{item.name || item.title || item.subject?.name || item.student?.name || "School record"}</h3><p className="mt-1 truncate text-[11px] text-slate-400">{item.message || item.email || [item.class?.name, item.day, item.date && new Date(item.date).toLocaleDateString()].filter(Boolean).join(" · ") || item.targetRole || ""}</p></div>{item.status || item.paymentStatus ? <span className="rounded-full bg-[#f1f5ea] px-2.5 py-1 text-[10px] font-medium text-[#678248]">{item.status || item.paymentStatus}</span> : null}<button title={`Copy record ID ${item._id}`} onClick={() => navigator.clipboard.writeText(item._id)} className="rounded-md px-2 py-1 font-mono text-[10px] text-slate-400 hover:bg-slate-100">{item._id.slice(-6)}</button>{editable && <><button onClick={() => setDialog({ item })} className="rounded-md px-2 py-1 text-[11px] font-medium text-slate-500 hover:bg-slate-100">Edit</button><button onClick={() => deleteRecord(item)} className="rounded-md px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50">Delete</button></>}</article>)}</div> : <div className="px-5 py-12 text-center text-sm text-slate-400">No records to show yet.</div>}
     </section>
-    {dialog && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/35 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}><form onSubmit={saveRecord} className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-2xl bg-white p-6 shadow-xl"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-lg font-semibold">{dialog.item ? "Edit timetable" : "Add timetable period"}</h2><p className="mt-1 text-xs text-slate-500">Select existing classes and subjects for this period.</p></div><button type="button" onClick={() => setDialog(null)} aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={18} /></button></div>{relationsLoading && <p className="mb-4 text-xs text-slate-500">Loading classes, subjects and teachers…</p>}{resource === "timetable" && !relationsLoading && !timetableOptionsReady && <p role="alert" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Create a class, subject, and teacher first, then assign the teacher to the class and subject.</p>}<div className="grid gap-4 sm:grid-cols-2">{fields.map(([name, label, type]) => {
-      const options = relationOptions[name] || [];
+    {dialog && <div className="fixed inset-0 z-50 grid place-items-center bg-slate-900/35 p-4" onMouseDown={(event) => { if (event.target === event.currentTarget) setDialog(null); }}><form onSubmit={saveRecord} className="max-h-[90vh] w-full max-w-lg overflow-auto rounded-2xl bg-white p-6 shadow-xl"><div className="mb-5 flex items-start justify-between"><div><h2 className="text-lg font-semibold">{dialog.item ? "Edit" : "Add"} {modalLabel}</h2><p className="mt-1 text-xs text-slate-500">{modalDescription}</p></div><button type="button" onClick={() => setDialog(null)} aria-label="Close dialog" className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><X size={18} /></button></div>{relationsLoading && <p className="mb-4 text-xs text-slate-500">Loading related records…</p>}{resource === "timetable" && !relationsLoading && !relationOptionsReady && <p role="alert" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Create a class, subject, and teacher first, then assign the teacher to the class and subject.</p>}{resource === "attendance" && !relationsLoading && !relationOptionsReady && <p role="alert" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Create a class and add students to it before recording attendance.</p>}{resource === "exams" && !relationsLoading && !relationOptionsReady && <p role="alert" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Create a class and subject before adding an exam.</p>}{resource === "fees" && !relationsLoading && !relationOptionsReady && <p role="alert" className="mb-4 rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">Create a student first in People before adding a fee.</p>}<div className="grid gap-4 sm:grid-cols-2">{fields.map(([name, label, type]) => {
+      const options = (relationOptions[name] || []).filter((option) =>
+        resource !== "attendance" || name !== "student" ||
+        String(option.class?._id || option.class || "") === String(selectedClassId)
+      );
       const isRelationship = (resource === "students" && ["class", "parent"].includes(name)) ||
-        (resource === "timetable" && ["class", "subject", "teacher"].includes(name));
+        (resource === "timetable" && ["class", "subject", "teacher"].includes(name)) ||
+        (resource === "attendance" && ["student", "class"].includes(name)) ||
+        (resource === "exams" && ["class", "subject"].includes(name)) ||
+        (resource === "fees" && name === "student");
       const requiredRelation = resource === "students" && name === "class" ||
-        resource === "timetable" && ["class", "subject", ...(role === "Admin" ? ["teacher"] : [])].includes(name);
-      return <label key={name} className={`block text-xs font-medium text-slate-600 ${type === "textarea" || type === "json" ? "sm:col-span-2" : ""}`}>{label}{type === "textarea" || type === "json" ? <textarea name={name} rows={type === "json" ? 5 : 3} defaultValue={toFormValues(dialog.item)[name] || (name === "results" ? "[]" : "")} className="field mt-1.5 resize-y" required={name === "message"} /> : isRelationship ? <><select name={name} defaultValue={toFormValues(dialog.item)[name]} required={requiredRelation} className="field mt-1.5" disabled={relationsLoading}><option value="">{relationsLoading ? "Loading options…" : `Choose ${label.toLowerCase()}`}</option>{options.map((option) => <option key={option._id} value={option._id}>{name === "class" ? `${option.name} · ${option.section}` : name === "subject" ? `${option.name} · ${option.code}` : `${option.name} · ${option.email}`}</option>)}</select>{options.length === 0 && !relationsLoading && <span className="mt-1 block text-[11px] text-amber-700">{name === "class" ? "Create a class first in Classes & subjects." : name === "parent" ? "No parent accounts found; this field is optional." : name === "subject" ? "Create a subject first in Classes & subjects." : "Create a teacher account first."}</span>}</> : <input name={name} type={type === "array" ? "text" : type || "text"} defaultValue={toFormValues(dialog.item)[name]} placeholder={type === "array" ? "ID, ID, ID" : ""} min={type === "number" ? 0 : undefined} step={type === "number" ? "any" : undefined} required={["name", "email", "password", "section", "code", "class", "subject", "student", "title", "date", "examDate", "maxMarks", "amountDue", "dueDate", "day", "startTime", "endTime"].includes(name) && !(name === "password" && dialog.item)} className="field mt-1.5" />}</label>;
-    })}</div><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setDialog(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600">Cancel</button><button disabled={busy || relationsLoading || !timetableOptionsReady} className="rounded-lg bg-[#183a43] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "Saving…" : "Save record"}</button></div></form></div>}
+        resource === "timetable" && ["class", "subject", ...(role === "Admin" ? ["teacher"] : [])].includes(name) ||
+        resource === "attendance" && ["student", "class"].includes(name) ||
+        resource === "exams" && ["class", "subject"].includes(name) ||
+        resource === "fees" && name === "student";
+      const fieldValue = toFormValues(dialog.item)[name];
+      let control;
+      if (type === "textarea" || type === "json") {
+        control = <textarea name={name} rows={type === "json" ? 5 : 3} maxLength={resource === "notices" && name === "message" ? 5000 : undefined} defaultValue={fieldValue || (name === "results" ? "[]" : "")} className="field mt-1.5 resize-y" required={name === "message"} />;
+      } else if (isRelationship) {
+        control = <><select name={name} defaultValue={fieldValue} required={requiredRelation} className="field mt-1.5" disabled={relationsLoading} onChange={(resource === "attendance" || resource === "exams") && name === "class" ? (event) => { setSelectedClassId(event.target.value); if (resource === "exams") setExamResults((current) => current.map((result) => ({ ...result, student: "" }))); } : undefined}><option value="">{relationsLoading ? "Loading options…" : `Choose ${label.toLowerCase()}`}</option>{options.map((option) => <option key={option._id} value={option._id}>{name === "class" ? `${option.name} · ${option.section}` : name === "subject" ? `${option.name} · ${option.code}` : name === "student" ? option.name : `${option.name} · ${option.email}`}</option>)}</select>{options.length === 0 && !relationsLoading && <span className="mt-1 block text-[11px] text-amber-700">{resource === "attendance" && name === "student" ? selectedClassId ? "No students found for this class." : "Choose a class to see its students." : resource === "fees" && name === "student" ? "Create a student first in People." : name === "class" ? "Create a class first in Classes & subjects." : name === "parent" ? "No parent accounts found; this field is optional." : name === "subject" ? "Create a subject first in Classes & subjects." : "Create a teacher account first."}</span>}</>;
+      } else if (resource === "notices" && name === "targetRole") {
+        const targetRoles = role === "Teacher" ? ["All", "Teacher"] : ["All", "Admin", "Teacher", "Student", "Parent"];
+        control = <select name={name} defaultValue={fieldValue || "All"} className="field mt-1.5">{targetRoles.map((targetRole) => <option key={targetRole} value={targetRole}>{targetRole}</option>)}</select>;
+      } else if (resource === "attendance" && name === "status") {
+        control = <select name={name} defaultValue={fieldValue} required className="field mt-1.5"><option value="">Choose status</option><option value="Present">Present</option><option value="Absent">Absent</option><option value="Late">Late</option></select>;
+      } else if (resource === "timetable" && name === "day") {
+        control = <select name={name} defaultValue={fieldValue} required className="field mt-1.5"><option value="">Choose day</option><option value="Monday">Monday</option><option value="Tuesday">Tuesday</option><option value="Wednesday">Wednesday</option><option value="Thursday">Thursday</option><option value="Friday">Friday</option><option value="Saturday">Saturday</option></select>;
+      } else {
+        control = <input name={name} type={["startTime", "endTime"].includes(name) ? "time" : type === "array" ? "text" : type || "text"} defaultValue={fieldValue} placeholder={type === "array" ? "ID, ID, ID" : ""} min={name === "maxMarks" ? 1 : type === "number" ? 0 : undefined} maxLength={resource === "notices" && name === "title" ? 150 : undefined} step={type === "number" ? "any" : undefined} required={["name", "email", "password", "section", "code", "class", "subject", "student", "title", "date", "examDate", "maxMarks", "amountDue", "dueDate", "day", "startTime", "endTime"].includes(name) && !(name === "password" && dialog.item)} className="field mt-1.5" />;
+      }
+      return <label key={name} className={`block text-xs font-medium text-slate-600 ${type === "textarea" || type === "json" ? "sm:col-span-2" : ""}`}>{label}{control}</label>;
+    })}{resource === "exams" && <div className="sm:col-span-2 rounded-lg border border-slate-200 p-3"><input type="hidden" name="results" value={JSON.stringify(examResults)} /><div className="mb-3 flex items-center justify-between"><span className="text-xs font-medium text-slate-600">Student results (optional)</span><button type="button" disabled={relationsLoading || !selectedClassId || !examStudents.length} onClick={() => setExamResults((current) => [...current, { student: "", obtainedMarks: "", remarks: "" }])} className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-600 disabled:opacity-50">+ Add result</button></div>{examResults.map((result, index) => <div key={index} className="mb-2 grid gap-2 sm:grid-cols-[minmax(0,1.5fr)_minmax(100px,.7fr)_minmax(0,1fr)_auto]"><select aria-label="Result student" value={result.student} required onChange={(event) => setExamResults((current) => current.map((entry, row) => row === index ? { ...entry, student: event.target.value } : entry))} className="field"><option value="">Choose student</option>{examStudents.map((student) => <option key={student._id} value={student._id}>{student.name}</option>)}</select><input aria-label="Obtained marks" type="number" min="0" step="any" required value={result.obtainedMarks} onChange={(event) => setExamResults((current) => current.map((entry, row) => row === index ? { ...entry, obtainedMarks: event.target.value } : entry))} className="field" placeholder="Marks" /><input aria-label="Result remarks" maxLength="500" value={result.remarks} onChange={(event) => setExamResults((current) => current.map((entry, row) => row === index ? { ...entry, remarks: event.target.value } : entry))} className="field" placeholder="Remarks (optional)" /><button type="button" onClick={() => setExamResults((current) => current.filter((_, row) => row !== index))} aria-label="Remove result" className="rounded-md px-2 text-xs text-rose-600 hover:bg-rose-50">Remove</button></div>)}{selectedClassId && !relationsLoading && !examStudents.length && <p className="text-[11px] text-amber-700">No students found for this class; the exam can still be saved without results.</p>}</div>}</div><div className="mt-6 flex justify-end gap-2"><button type="button" onClick={() => setDialog(null)} className="rounded-lg border border-slate-200 px-4 py-2 text-xs font-medium text-slate-600">Cancel</button><button disabled={busy || relationsLoading || !relationOptionsReady} className="rounded-lg bg-[#183a43] px-4 py-2 text-xs font-semibold text-white disabled:opacity-60">{busy ? "Saving…" : "Save record"}</button></div></form></div>}
   </>;
 }

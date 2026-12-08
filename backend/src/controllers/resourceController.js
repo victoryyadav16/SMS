@@ -8,7 +8,7 @@ import Fee from "../models/Fee.js";
 import Notice from "../models/Notice.js";
 
 const resources = {
-  students: { model: User, roles: ["Admin"], viewers: ["Admin"], query: { role: "Student" }, fields: ["name", "email", "password", "phone", "class", "parent", "isActive"] },
+  students: { model: User, roles: ["Admin"], viewers: ["Admin", "Teacher"], query: { role: "Student" }, fields: ["name", "email", "password", "phone", "class", "parent", "isActive"] },
   teachers: { model: User, roles: ["Admin"], viewers: ["Admin"], query: { role: "Teacher" }, fields: ["name", "email", "password", "phone", "subjects", "assignedClasses", "isActive"] },
   parents: { model: User, roles: ["Admin"], viewers: ["Admin"], query: { role: "Parent" }, fields: ["name", "email", "password", "phone", "children", "isActive"] },
   classes: { model: SchoolClass, roles: ["Admin"], viewers: ["Admin", "Teacher", "Student", "Parent"], fields: ["name", "section", "classTeacher", "subjects", "room"] },
@@ -60,6 +60,7 @@ async function accessFilter(key, req) {
       if (key === "timetable") filter.class = classId;
     }
   } else if (req.user.role === "Teacher") {
+    if (key === "students") filter.class = { $in: req.user.assignedClasses || [] };
     if (["timetable", "attendance", "exams"].includes(key)) {
       filter.class = { $in: req.user.assignedClasses || [] };
     }
@@ -171,8 +172,13 @@ export async function listResource(req, res) {
   }
 
   const [items, total] = await Promise.all([
-    resource.model.find(filter).select(["students", "teachers", "parents"].includes(key) ? "-password" : undefined)
-      .populate(populated[key]).sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
+    resource.model.find(filter).select(key === "students" && req.user.role === "Teacher"
+      ? "name class"
+      : ["students", "teachers", "parents"].includes(key) ? "-password" : undefined)
+      .populate(key === "students" && req.user.role === "Teacher"
+        ? { path: "class", select: "name section" }
+        : populated[key])
+      .sort({ createdAt: -1 }).skip((page - 1) * limit).limit(limit),
     resource.model.countDocuments(filter)
   ]);
   const visibleItems = key === "exams" && ["Student", "Parent"].includes(req.user.role)

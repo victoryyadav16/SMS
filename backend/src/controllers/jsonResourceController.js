@@ -6,7 +6,7 @@ import {
 } from "../config/jsonStore.js";
 
 const resourceMap = {
-  students: { collection: "users", role: "Student", roles: ["Admin"], viewers: ["Admin"], fields: ["name", "email", "password", "phone", "class", "parent", "isActive"] },
+  students: { collection: "users", role: "Student", roles: ["Admin"], viewers: ["Admin", "Teacher"], fields: ["name", "email", "password", "phone", "class", "parent", "isActive"] },
   teachers: { collection: "users", role: "Teacher", roles: ["Admin"], viewers: ["Admin"], fields: ["name", "email", "password", "phone", "subjects", "assignedClasses", "isActive"] },
   parents: { collection: "users", role: "Parent", roles: ["Admin"], viewers: ["Admin"], fields: ["name", "email", "password", "phone", "children", "isActive"] },
   classes: { collection: "classes", roles: ["Admin"], viewers: ["Admin", "Teacher", "Student", "Parent"], fields: ["name", "section", "classTeacher", "subjects", "room"] },
@@ -67,7 +67,10 @@ function visibleFilter(key, req) {
   const children = (req.user.children || []).map(String);
   const classIds = visibleClassesForUser(req.user);
   return (item) => {
-    if (key === "students" || key === "teachers" || key === "parents") return role === "Admin" && item.role === resourceMap[key].role;
+    if (key === "students") {
+      return item.role === "Student" && (role === "Admin" || role === "Teacher" && classIds.includes(String(getId(item.class))));
+    }
+    if (key === "teachers" || key === "parents") return role === "Admin" && item.role === resourceMap[key].role;
     if (key === "notices") return role === "Admin" || item.targetRole === "All" || item.targetRole === role;
     if (role === "Admin") return true;
     if (role === "Teacher") {
@@ -97,6 +100,9 @@ function populateItem(key, item, user) {
   const result = structuredClone(item);
   if (["students", "teachers", "parents"].includes(key)) {
     if (result.class) result.class = classReference(result.class);
+    if (key === "students" && user.role === "Teacher") {
+      return { _id: result._id, name: result.name, class: result.class || null };
+    }
     if (result.parent) result.parent = userReference(result.parent);
     if (result.children) result.children = result.children.map(userReference);
     if (result.subjects) result.subjects = result.subjects.map(subjectReference);

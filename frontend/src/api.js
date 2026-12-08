@@ -16,7 +16,11 @@ export async function api(path, options = {}) {
     }
   });
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.message || `Request failed (${response.status})`);
+  if (!response.ok) {
+    const details = Array.isArray(body.errors) ? body.errors : [];
+    const message = [body.message, ...details].filter(Boolean).join(" ");
+    throw new Error(message || `Request failed (${response.status})`);
+  }
   return body;
 }
 
